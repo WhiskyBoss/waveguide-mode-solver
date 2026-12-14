@@ -1,0 +1,500 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>波導模態求解 Waveguide Mode Solver｜平板與階梯折射率光纖 TE/TM・LP 模態</title>
+<meta name="description" content="對稱平板波導 TE/TM 導引模態超越方程括號二分求解、有效折射率與色散，以及階梯折射率光纖 LP 模態（Bessel 函數特徵方程）。">
+<style>
+:root{--bg:#eef2f7;--card:#fff;--ink:#17242f;--muted:#5a6b7a;--line:#d4dee8;--accent:#0e7c86;--accent2:#e07a1f;--bad:#c0392b;--ok:#1e8449}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,"PingFang TC","Microsoft JhengHei","Noto Sans TC",sans-serif;background:var(--bg);color:var(--ink);line-height:1.6}
+header{background:linear-gradient(135deg,#073b4c,#0e7c86 60%,#38b6a5);color:#eafaf7;padding:26px 16px 20px;text-align:center}
+header h1{margin:0 0 6px;font-size:clamp(22px,5vw,34px)}
+header p{margin:0 auto;max-width:820px;color:#c9efe9;font-size:14.5px}
+main{max-width:1040px;margin:0 auto;padding:14px 12px 36px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin:12px 0;box-shadow:0 2px 10px rgba(10,50,70,.06)}
+h2{margin:0 0 8px;font-size:19px}h3{margin:14px 0 6px;font-size:15.5px}
+.muted{color:var(--muted);font-size:13.5px}.small{font-size:12.5px}
+.presets{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
+button{border:1px solid var(--line);background:#fff;border-radius:99px;padding:8px 14px;font-size:14px;cursor:pointer;color:var(--ink);font-family:inherit}
+button.on{background:var(--accent);color:#fff;border-color:var(--accent);font-weight:700}
+button:active{transform:scale(.98)}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:6px 22px}
+@media(max-width:720px){.grid{grid-template-columns:1fr}}
+.slider{margin:9px 0}
+.slider label{display:flex;justify-content:space-between;font-size:14px;font-weight:700;gap:8px}
+.slider label output{color:var(--accent);font-variant-numeric:tabular-nums;white-space:nowrap}
+.slider input[type=range]{width:100%;accent-color:var(--accent);height:28px}
+.slider .hint{font-size:12px;color:var(--muted)}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:12px 0}
+@media(max-width:700px){.stats{grid-template-columns:1fr 1fr}}
+.stat{border:1px solid var(--line);border-radius:12px;padding:10px;text-align:center;background:#f7fbfc}
+.stat .num{font-size:21px;font-weight:800;font-variant-numeric:tabular-nums}
+.stat .lab{font-size:12px;color:var(--muted)}
+canvas{width:100%;height:auto;background:#fbfdfe;border:1px solid var(--line);border-radius:12px;display:block}
+.tablewrap{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:13.5px;font-variant-numeric:tabular-nums}
+th,td{border-bottom:1px solid var(--line);padding:6px 8px;text-align:right;white-space:nowrap}
+th:first-child,td:first-child{text-align:left}
+tr.sel td{background:#e6f4f5;font-weight:700}
+tr[data-mode]{cursor:pointer}
+.verdict{border-left:5px solid var(--accent);background:#eaf5f6;border-radius:0 10px 10px 0;padding:10px 14px;margin:12px 0;font-size:14.5px}
+.verdict.warn{border-color:var(--bad);background:#fdf0ef}
+.legend{display:flex;gap:16px;flex-wrap:wrap;font-size:13px;margin:6px 0}
+.dot{display:inline-block;width:18px;height:4px;border-radius:2px;vertical-align:middle;margin-right:5px}
+details{border:1px solid var(--line);border-radius:12px;padding:10px 14px;margin:10px 0}
+summary{cursor:pointer;font-weight:700}
+code{background:#eef3f7;padding:1px 5px;border-radius:5px;font-size:13px}
+footer{max-width:1040px;margin:0 auto;padding:0 14px 34px;color:var(--muted);font-size:12.5px}
+</style>
+</head>
+<body>
+<header>
+<h1>🌊 波導模態求解 Waveguide Mode Solver</h1>
+<p>對稱平板波導 TE／TM 導引模態與階梯折射率光纖 LP 模態：以括號（bracketing）+ 二分法可靠求解超越特徵方程，得到有效折射率 n<sub>eff</sub>、截止條件、場分布與波導色散。</p>
+</header>
+<main>
+<section class="card">
+<h2>參數設定</h2>
+<div class="presets" id="presets">
+<button data-preset="silica" class="on">石英平板（近單模）</button>
+<button data-preset="sin">氮化矽 SiN</button>
+<button data-preset="soi">矽 SOI（高對比）</button>
+<button data-preset="polymer">聚合物多模</button>
+</div>
+<div class="grid">
+<div class="slider"><label>核心折射率 n₁ <output id="o-n1"></output></label>
+<input type="range" id="in-n1" min="1.30" max="3.60" step="0.005" value="1.470">
+<div class="hint">平板核心（或光纖纖芯）折射率</div></div>
+<div class="slider"><label>包層折射率 n₂ <output id="o-n2"></output></label>
+<input type="range" id="in-n2" min="1.00" max="3.40" step="0.005" value="1.444">
+<div class="hint">需 n₁ &gt; n₂ 才有導引模態（全反射）</div></div>
+<div class="slider"><label>核心厚度 d（平板） <output id="o-d"></output></label>
+<input type="range" id="in-d" min="0.1" max="12" step="0.05" value="2.2">
+<div class="hint">平板全厚度 d = 2a；光纖半徑取 a = d/2</div></div>
+<div class="slider"><label>波長 λ <output id="o-lam"></output></label>
+<input type="range" id="in-lam" min="0.40" max="2.00" step="0.005" value="1.310">
+<div class="hint">真空波長（µm）</div></div>
+</div>
+<div class="presets" id="polTabs" role="tablist" aria-label="偏振">
+<button data-pol="TE" class="on">TE 模態</button>
+<button data-pol="TM">TM 模態</button>
+</div>
+<div class="stats">
+<div class="stat"><div class="num" id="st-V">–</div><div class="lab">歸一化頻率 V（平板）</div></div>
+<div class="stat"><div class="num" id="st-count">–</div><div class="lab">導引模態數（此偏振）</div></div>
+<div class="stat"><div class="num" id="st-neff">–</div><div class="lab">基模 n<sub>eff</sub></div></div>
+<div class="stat"><div class="num" id="st-ng">–</div><div class="lab">基模群折射率 n<sub>g</sub>（波導色散）</div></div>
+</div>
+<div class="verdict" id="verdict">計算中…</div>
+</section>
+
+<section class="card">
+<h2>模態表（點列選取場分布）</h2>
+<div class="tablewrap"><table id="modeTable">
+<thead><tr><th>模態</th><th>u</th><th>w</th><th>n<sub>eff</sub></th><th>b</th><th>核心功率占比 Γ</th><th>截止 λ<sub>c</sub> (µm)</th></tr></thead>
+<tbody id="modeBody"></tbody>
+</table></div>
+<p class="muted">u = a√(k₀²n₁²−β²)、w = a√(β²−k₀²n₂²)、u²+w²=V²；b=(n<sub>eff</sub>²−n₂²)/(n₁²−n₂²)=w²/V²。Γ 為解析積分之核心區功率占比（TE 以 |E<sub>y</sub>|² 計；TM 以主場分量近似，見下方說明）。</p>
+<h3>場分布（橫向 x）</h3>
+<canvas id="cvProfile" width="960" height="400"></canvas>
+<div class="legend"><span><span class="dot" style="background:#0e7c86"></span>場振幅（歸一化）</span><span><span class="dot" style="background:#e07a1f"></span>強度 |場|²</span><span class="muted">灰帶 = 核心區 |x| ≤ a</span></div>
+</section>
+
+<section class="card">
+<h2>色散曲線 n<sub>eff</sub>(λ)</h2>
+<canvas id="cvDisp" width="960" height="420"></canvas>
+<p class="muted">固定 n₁、n₂（<strong>僅波導色散，忽略材料色散</strong>）掃描 λ；每條曲線在截止波長處終止（n<sub>eff</sub>→n₂）。虛線為 n₁、n₂ 與目前 λ。群折射率 n<sub>g</sub>=n<sub>eff</sub>−λ·dn<sub>eff</sub>/dλ 以中央差分求得（同樣僅含波導色散貢獻）。</p>
+</section>
+
+<section class="card">
+<h2>階梯折射率光纖 LP 模態（弱導引近似）</h2>
+<div class="stats">
+<div class="stat"><div class="num" id="st-Vf">–</div><div class="lab">光纖 V = k₀a·NA</div></div>
+<div class="stat"><div class="num" id="st-na">–</div><div class="lab">數值孔徑 NA=√(n₁²−n₂²)</div></div>
+<div class="stat"><div class="num" id="st-lp01">–</div><div class="lab">LP₀₁ n<sub>eff</sub></div></div>
+<div class="stat"><div class="num" id="st-lp11">–</div><div class="lab">LP₁₁ n<sub>eff</sub>（V&gt;2.405 才導引）</div></div>
+</div>
+<p class="muted">LP<sub>lm</sub> 特徵方程 u·J<sub>l+1</sub>(u)/J<sub>l</sub>(u) = w·K<sub>l+1</sub>(w)/K<sub>l</sub>(w)（u²+w²=V²）。J 以冪級數、K 以積分表示 K<sub>ν</sub>(x)=∫₀^∞ e<sup>−x·cosh t</sup>cosh(νt)dt 數值求值，再括號二分求根。LP₁₁ 截止 V=2.4048（J₀ 第一個零點）——單模光纖條件 V&lt;2.405。</p>
+<div class="verdict" id="fiberVerdict">計算中…</div>
+</section>
+
+<section class="card">
+<h2>方法與誠實標示</h2>
+<details open><summary>特徵方程與括號求根</summary>
+<p class="small">對稱平板（核心半厚 a）第 m 階模態滿足 tan(u − mπ/2) = C·w/u，其中 TE：C=1；TM：C=(n₁/n₂)²。模態存在 iff V &gt; mπ/2（截止條件）；根必落在區間 (mπ/2, min((m+1)π/2, V)) 內，函數在兩端異號，因此逐模態括號後二分 200 次必收斂，不會漏根或跳到輻射模。n<sub>eff</sub>=√(n₁²−(u/k₀a)²)，恆介於 n₂ 與 n₁ 之間。</p></details>
+<details><summary>近似與限制</summary>
+<p class="small">（1）對稱平板、階梯折射率、無損耗、材料折射率不隨 λ 變（無材料色散）；真實矽/石英需加 Sellmeier。（2）TM 的 Γ 以主磁場分量 |H<sub>y</sub>|² 近似功率分布，未做完整坡印廷向量積分。（3）光纖部分為弱導引（LP）近似，僅列 LP₀₁／LP₁₁；高對比光纖需完整向量模（HE/EH/TE/TM）。（4）預設參數為代表值（石英 1.470/1.444、SiN 約 2.00/1.444、矽 3.476/1.444 於近紅外），非特定製程實測。</p></details>
+</section>
+</main>
+<footer>
+<p>免責聲明：本網站為非營利教育用途之互動教學工具，模型經簡化（見上方標示），結果僅供學習與概念驗證，不構成工程設計依據。實際波導設計請以全向量模態求解器與製程實測參數為準。</p>
+</footer>
+<script>
+'use strict';
+/* ---------- core math ---------- */
+function bisect(f, lo, hi, iters){
+  var flo = f(lo), fhi = f(hi);
+  if(!isFinite(flo) || !isFinite(fhi) || flo === 0) return lo;
+  if(fhi === 0) return hi;
+  if(flo * fhi > 0) return null;
+  for(var i = 0; i < (iters || 200); i++){
+    var mid = 0.5 * (lo + hi), fm = f(mid);
+    if(flo * fm <= 0){ hi = mid; fhi = fm; } else { lo = mid; flo = fm; }
+  }
+  return 0.5 * (lo + hi);
+}
+/* Symmetric slab: thickness d=2a (um), lambda um. pol 'TE'|'TM'. */
+function solveSlab(p){
+  var n1 = p.n1, n2 = p.n2, d = p.thicknessUm, lam = p.lambdaUm, pol = p.pol || 'TE';
+  var a = d / 2, k0 = 2 * Math.PI / lam;
+  var out = {n1:n1, n2:n2, thicknessUm:d, lambdaUm:lam, pol:pol, a:a, k0:k0, V:0, modes:[], guided:false};
+  if(!(n1 > n2) || !(d > 0) || !(lam > 0)) return out;
+  var V = k0 * a * Math.sqrt(n1 * n1 - n2 * n2);
+  out.V = V; out.guided = true;
+  var C = (pol === 'TM') ? (n1 * n1) / (n2 * n2) : 1;
+  for(var m = 0; m < 200; m++){
+    var cutoffV = m * Math.PI / 2;
+    if(V <= cutoffV) break;
+    var lo = cutoffV + 1e-12;
+    var hi = Math.min((m + 1) * Math.PI / 2, V) - 1e-12;
+    if(hi <= lo) continue;
+    var f = (function(mm){
+      return function(u){
+        var w = Math.sqrt(Math.max(V * V - u * u, 0));
+        return Math.tan(u - mm * Math.PI / 2) - C * w / u;
+      };
+    })(m);
+    var u = bisect(f, lo, hi, 200);
+    if(u === null) continue;
+    var w = Math.sqrt(Math.max(V * V - u * u, 0));
+    var neff = Math.sqrt(Math.max(n1 * n1 - Math.pow(u / (k0 * a), 2), 0));
+    var b = (w * w) / (V * V);
+    /* confinement: analytic core/clad integrals of |field|^2 (per unit a) */
+    var core, clad;
+    if(m % 2 === 0){ core = 1 + Math.sin(2 * u) / (2 * u); clad = Math.pow(Math.cos(u), 2) / Math.max(w, 1e-12); }
+    else { core = 1 - Math.sin(2 * u) / (2 * u); clad = Math.pow(Math.sin(u), 2) / Math.max(w, 1e-12); }
+    var gamma = core / (core + clad);
+    var cutoffLambda = (m === 0) ? Infinity :
+      (2 * Math.PI * a * Math.sqrt(n1 * n1 - n2 * n2)) / cutoffV;
+    out.modes.push({m:m, u:u, w:w, neff:neff, b:b, confinement:gamma,
+      cutoffV:cutoffV, cutoffLambdaUm:cutoffLambda,
+      residual:Math.abs(Math.tan(u - m * Math.PI / 2) - C * w / u)});
+  }
+  return out;
+}
+/* field profile at positions xs (um), normalised to max |field|=1 */
+function modeProfile(sol, mode, xs){
+  var a = sol.a, u = mode.u, w = mode.w, m = mode.m, ys = [];
+  var edge = (m % 2 === 0) ? Math.cos(u) : Math.sin(u);
+  for(var i = 0; i < xs.length; i++){
+    var x = xs[i], ax = Math.abs(x), y;
+    if(ax <= a){
+      y = (m % 2 === 0) ? Math.cos(u * x / a) : Math.sin(u * x / a);
+    } else {
+      var sgn = (m % 2 === 0) ? 1 : Math.sign(x);
+      y = sgn * edge * Math.exp(-w * (ax - a) / a);
+    }
+    ys.push(y);
+  }
+  return ys;
+}
+function dispersion(p, lambdas){
+  return lambdas.map(function(lam){
+    var s = solveSlab({n1:p.n1, n2:p.n2, thicknessUm:p.thicknessUm, lambdaUm:lam, pol:p.pol});
+    return {lambdaUm:lam, V:s.V, neffs:s.modes.map(function(md){ return md.neff; })};
+  });
+}
+function groupIndex(p, m){
+  var dl = p.lambdaUm * 1e-4;
+  function neffAt(lam){
+    var s = solveSlab({n1:p.n1, n2:p.n2, thicknessUm:p.thicknessUm, lambdaUm:lam, pol:p.pol});
+    return s.modes[m] ? s.modes[m].neff : null;
+  }
+  var np = neffAt(p.lambdaUm + dl), nm = neffAt(p.lambdaUm - dl), n0 = neffAt(p.lambdaUm);
+  if(np === null || nm === null || n0 === null) return null;
+  return n0 - p.lambdaUm * (np - nm) / (2 * dl);
+}
+/* ---------- Bessel J (series) and K (integral representation) ---------- */
+function besselJ(n, x){
+  if(x === 0) return n === 0 ? 1 : 0;
+  var sum = 0, term = Math.pow(x / 2, n);
+  for(var k = 1; k <= n; k++) term /= k; /* (x/2)^n / n! */
+  for(var j = 0; j < 200; j++){
+    sum += term;
+    term *= -(x * x / 4) / ((j + 1) * (j + 1 + n));
+    if(Math.abs(term) < 1e-18 * Math.max(1, Math.abs(sum))) break;
+  }
+  return sum;
+}
+function besselK(n, x){
+  if(!(x > 0)) return Infinity;
+  /* K_n(x) = int_0^inf exp(-x cosh t) cosh(n t) dt ; Simpson, t in [0,T] */
+  var T = Math.min(30, Math.acosh(1 + 60 / x) + 2);
+  var N = 1600, h = T / N, sum = 0;
+  for(var i = 0; i <= N; i++){
+    var t = i * h;
+    var v = Math.exp(-x * Math.cosh(t)) * Math.cosh(n * t);
+    var c = (i === 0 || i === N) ? 1 : (i % 2 ? 4 : 2);
+    sum += c * v;
+  }
+  return sum * h / 3;
+}
+var _jZeroCache = {};
+function besselJZero(n, k){ /* k-th positive zero (k=1,2,...) by scan+bisect, memoised */
+  var key = n + ':' + k;
+  if(_jZeroCache[key] !== undefined) return _jZeroCache[key];
+  var result = besselJZeroScan(n, k);
+  _jZeroCache[key] = result;
+  return result;
+}
+function besselJZeroScan(n, k){
+  var x = 0.01, prev = besselJ(n, x), found = 0;
+  while(x < 60){
+    var nx = x + 0.02, nv = besselJ(n, nx);
+    if(prev * nv < 0){
+      found++;
+      if(found === k) return bisect(function(t){ return besselJ(n, t); }, x, nx, 120);
+    }
+    x = nx; prev = nv;
+  }
+  return null;
+}
+/* Step-index fiber LP modes (weak guidance). radius a um. */
+function solveFiberLP(p){
+  var n1 = p.n1, n2 = p.n2, a = p.radiusUm, lam = p.lambdaUm;
+  var k0 = 2 * Math.PI / lam;
+  var out = {n1:n1, n2:n2, radiusUm:a, lambdaUm:lam, NA:0, V:0, modes:[], singleMode:false};
+  if(!(n1 > n2) || !(a > 0) || !(lam > 0)) return out;
+  var NA = Math.sqrt(n1 * n1 - n2 * n2);
+  var V = k0 * a * NA;
+  out.NA = NA; out.V = V; out.singleMode = V < 2.4048255577;
+  var specs = [{l:0, name:'LP01'}, {l:1, name:'LP11'}];
+  specs.forEach(function(sp){
+    var l = sp.l;
+    var cutoff = (l === 0) ? 0 : besselJZero(0, 1); /* LP11 cutoff = first zero of J0 */
+    var entry = {l:l, name:sp.name, cutoffV:cutoff, guided:false, u:null, w:null, neff:null, b:null};
+    if(V > cutoff){
+      var hiU = Math.min(V, besselJZero(l, 1)) - 1e-9;
+      var loU = Math.max(cutoff, 1e-6) + 1e-9;
+      if(hiU > loU){
+        var f = function(u){
+          var w = Math.sqrt(Math.max(V * V - u * u, 1e-18));
+          return u * besselJ(l + 1, u) / besselJ(l, u) - w * besselK(l + 1, w) / besselK(l, w);
+        };
+        var u = bisect(f, loU, hiU, 70);
+        if(u !== null){
+          var w = Math.sqrt(Math.max(V * V - u * u, 0));
+          entry.guided = true; entry.u = u; entry.w = w;
+          entry.neff = Math.sqrt(Math.max(n1 * n1 - Math.pow(u / (k0 * a), 2), 0));
+          entry.b = (w * w) / (V * V);
+          entry.residual = Math.abs(f(u));
+        }
+      }
+    }
+    out.modes.push(entry);
+  });
+  return out;
+}
+window.__app = {solveSlab:solveSlab, modeProfile:modeProfile, dispersion:dispersion,
+  groupIndex:groupIndex, besselJ:besselJ, besselK:besselK, besselJZero:besselJZero,
+  solveFiberLP:solveFiberLP, bisect:bisect};
+
+/* ---------- UI ---------- */
+var PRESETS = {
+  silica:{n1:1.470, n2:1.444, d:2.2, lam:1.310},
+  sin:{n1:2.000, n2:1.444, d:0.8, lam:1.550},
+  soi:{n1:3.476, n2:1.444, d:0.22, lam:1.550},
+  polymer:{n1:1.560, n2:1.480, d:10.0, lam:0.850}
+};
+var state = {pol:'TE', selMode:0};
+function $(id){ return document.getElementById(id); }
+function fmt(x, n){ return (x === null || x === undefined || !isFinite(x)) ? '–' : x.toFixed(n); }
+function params(){
+  return {n1:parseFloat($('in-n1').value), n2:parseFloat($('in-n2').value),
+    thicknessUm:parseFloat($('in-d').value), lambdaUm:parseFloat($('in-lam').value), pol:state.pol};
+}
+function setupCanvas(cv){
+  if(!cv || !cv.getContext) return null;
+  var ctx = null;
+  try { ctx = cv.getContext('2d'); } catch(e){ ctx = null; }
+  return ctx;
+}
+function drawProfile(sol){
+  var cv = $('cvProfile'), ctx = setupCanvas(cv);
+  if(!ctx) return;
+  var W = cv.width, H = cv.height;
+  ctx.clearRect(0, 0, W, H);
+  var a = sol.a, xmax = a * 3.2, padL = 56, padR = 16, padT = 18, padB = 38;
+  var iw = W - padL - padR, ih = H - padT - padB;
+  function X(x){ return padL + (x + xmax) / (2 * xmax) * iw; }
+  function Y(y){ return padT + (1.15 - y) / 2.3 * ih; }
+  ctx.fillStyle = '#e8eef3';
+  ctx.fillRect(X(-a), padT, X(a) - X(-a), ih);
+  ctx.strokeStyle = '#b9c7d4'; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(padL, Y(0)); ctx.lineTo(W - padR, Y(0)); ctx.stroke();
+  ctx.fillStyle = '#5a6b7a'; ctx.font = '13px sans-serif'; ctx.textAlign = 'center';
+  [-a, 0, a].forEach(function(x){ ctx.fillText(x.toFixed(2), X(x), H - 18); });
+  ctx.fillText('x (µm)', W - padR - 24, H - 18);
+  ctx.textAlign = 'right';
+  [1, 0, -1].forEach(function(y){ ctx.fillText(String(y), padL - 8, Y(y) + 4); });
+  var mode = sol.modes[state.selMode] || sol.modes[0];
+  if(!mode){
+    ctx.fillStyle = '#c0392b'; ctx.textAlign = 'center'; ctx.font = '16px sans-serif';
+    ctx.fillText('無導引模態', W / 2, H / 2); return;
+  }
+  var xs = [], N = 480;
+  for(var i = 0; i <= N; i++) xs.push(-xmax + 2 * xmax * i / N);
+  var ys = modeProfile(sol, mode, xs);
+  ctx.strokeStyle = '#e07a1f'; ctx.lineWidth = 2; ctx.beginPath();
+  xs.forEach(function(x, i){ var px = X(x), py = Y(ys[i] * ys[i]); i ? ctx.lineTo(px, py) : ctx.moveTo(px, py); });
+  ctx.stroke();
+  ctx.strokeStyle = '#0e7c86'; ctx.lineWidth = 2.5; ctx.beginPath();
+  xs.forEach(function(x, i){ var px = X(x), py = Y(ys[i]); i ? ctx.lineTo(px, py) : ctx.moveTo(px, py); });
+  ctx.stroke();
+  ctx.fillStyle = '#17242f'; ctx.textAlign = 'left'; ctx.font = 'bold 15px sans-serif';
+  ctx.fillText(state.pol + mode.m + '  n_eff=' + mode.neff.toFixed(5), padL + 8, padT + 18);
+}
+function drawDispersion(p, sol){
+  var cv = $('cvDisp'), ctx = setupCanvas(cv);
+  if(!ctx) return;
+  var W = cv.width, H = cv.height;
+  ctx.clearRect(0, 0, W, H);
+  var lamMin = 0.4, lamMax = 2.0, padL = 64, padR = 16, padT = 18, padB = 40;
+  var iw = W - padL - padR, ih = H - padT - padB;
+  var yLo = Math.min(p.n2, p.n1) - 0.02, yHi = Math.max(p.n2, p.n1) + 0.02;
+  if(yHi - yLo < 0.05){ yHi += 0.025; yLo -= 0.025; }
+  function X(l){ return padL + (l - lamMin) / (lamMax - lamMin) * iw; }
+  function Y(n){ return padT + (yHi - n) / (yHi - yLo) * ih; }
+  ctx.strokeStyle = '#d4dee8'; ctx.fillStyle = '#5a6b7a'; ctx.font = '13px sans-serif';
+  for(var g = 0; g <= 4; g++){
+    var lam = lamMin + (lamMax - lamMin) * g / 4;
+    ctx.beginPath(); ctx.moveTo(X(lam), padT); ctx.lineTo(X(lam), padT + ih); ctx.stroke();
+    ctx.textAlign = 'center'; ctx.fillText(lam.toFixed(2), X(lam), H - 20);
+    var n = yLo + (yHi - yLo) * g / 4;
+    ctx.beginPath(); ctx.moveTo(padL, Y(n)); ctx.lineTo(padL + iw, Y(n)); ctx.stroke();
+    ctx.textAlign = 'right'; ctx.fillText(n.toFixed(3), padL - 8, Y(n) + 4);
+  }
+  ctx.textAlign = 'center'; ctx.fillText('λ (µm)', padL + iw / 2, H - 4);
+  if(p.n1 > p.n2){
+    ctx.setLineDash([6, 5]); ctx.strokeStyle = '#94a7b8';
+    [p.n1, p.n2].forEach(function(n){
+      ctx.beginPath(); ctx.moveTo(padL, Y(n)); ctx.lineTo(padL + iw, Y(n)); ctx.stroke();
+    });
+    ctx.setLineDash([]);
+    ctx.strokeStyle = '#c0392b';
+    ctx.beginPath(); ctx.moveTo(X(p.lambdaUm), padT); ctx.lineTo(X(p.lambdaUm), padT + ih); ctx.stroke();
+    var colors = ['#0e7c86','#e07a1f','#7d3c98','#1e8449','#2456c8','#b03a5b','#8a6d00','#4d5656'];
+    var maxModes = 0, curves = [];
+    for(var i = 0; i <= 160; i++){
+      var l = lamMin + (lamMax - lamMin) * i / 160;
+      var s = solveSlab({n1:p.n1, n2:p.n2, thicknessUm:p.thicknessUm, lambdaUm:l, pol:state.pol});
+      curves.push({lam:l, neffs:s.modes.map(function(md){ return md.neff; })});
+      maxModes = Math.max(maxModes, s.modes.length);
+    }
+    for(var m = 0; m < Math.min(maxModes, 12); m++){
+      ctx.strokeStyle = colors[m % colors.length]; ctx.lineWidth = 2.2; ctx.beginPath();
+      var started = false;
+      curves.forEach(function(c){
+        if(c.neffs[m] === undefined){ started = false; return; }
+        var px = X(c.lam), py = Y(c.neffs[m]);
+        if(!started){ ctx.moveTo(px, py); started = true; } else ctx.lineTo(px, py);
+      });
+      ctx.stroke();
+      ctx.fillStyle = colors[m % colors.length]; ctx.textAlign = 'left';
+      ctx.fillText(state.pol + m, padL + 8 + m * 44, padT + 16);
+    }
+  } else {
+    ctx.fillStyle = '#c0392b'; ctx.textAlign = 'center'; ctx.font = '16px sans-serif';
+    ctx.fillText('n₁ ≤ n₂：無全反射、無導引模態', W / 2, H / 2);
+  }
+}
+function render(){
+  var p = params();
+  $('o-n1').textContent = p.n1.toFixed(3);
+  $('o-n2').textContent = p.n2.toFixed(3);
+  $('o-d').textContent = p.thicknessUm.toFixed(2) + ' µm';
+  $('o-lam').textContent = p.lambdaUm.toFixed(3) + ' µm';
+  var sol = solveSlab(p);
+  if(state.selMode >= sol.modes.length) state.selMode = Math.max(0, sol.modes.length - 1);
+  $('st-V').textContent = fmt(sol.V, 3);
+  $('st-count').textContent = sol.modes.length;
+  $('st-neff').textContent = sol.modes[0] ? sol.modes[0].neff.toFixed(5) : '–';
+  var ng = sol.modes[0] ? groupIndex(p, 0) : null;
+  $('st-ng').textContent = fmt(ng, 5);
+  var v = $('verdict');
+  if(!(p.n1 > p.n2)){
+    v.className = 'verdict warn';
+    v.textContent = '⚠️ n₁ ≤ n₂：核心折射率不高於包層，無法全反射，沒有導引模態。請調高 n₁ 或調低 n₂。';
+  } else if(sol.modes.length === 1){
+    v.className = 'verdict';
+    v.textContent = '✅ 單模運作（' + state.pol + ' 僅 ' + state.pol + '₀）：V=' + sol.V.toFixed(3) +
+      ' < π/2≈1.571，基模 n_eff=' + sol.modes[0].neff.toFixed(5) +
+      '，核心功率占比 Γ=' + (sol.modes[0].confinement * 100).toFixed(1) + '%。';
+  } else {
+    v.className = 'verdict';
+    v.textContent = '多模運作：V=' + sol.V.toFixed(3) + '，共 ' + sol.modes.length + ' 個 ' + state.pol +
+      ' 導引模態（m=0… ' + (sol.modes.length - 1) + '）。模態 m 截止條件 V>mπ/2；縮小 d 或拉長 λ 可降至單模。';
+  }
+  var tb = $('modeBody'); tb.innerHTML = '';
+  sol.modes.forEach(function(md, i){
+    var tr = document.createElement('tr');
+    tr.setAttribute('data-mode', String(i));
+    if(i === state.selMode) tr.className = 'sel';
+    tr.innerHTML = '<td>' + state.pol + md.m + '</td><td>' + md.u.toFixed(4) + '</td><td>' + md.w.toFixed(4) +
+      '</td><td>' + md.neff.toFixed(5) + '</td><td>' + md.b.toFixed(4) + '</td><td>' +
+      (md.confinement * 100).toFixed(1) + '%</td><td>' +
+      (isFinite(md.cutoffLambdaUm) ? md.cutoffLambdaUm.toFixed(3) : '∞（無截止）') + '</td>';
+    tr.addEventListener('click', function(){ state.selMode = i; render(); });
+    tb.appendChild(tr);
+  });
+  drawProfile(sol);
+  drawDispersion(p, sol);
+  /* fiber */
+  var fib = solveFiberLP({n1:p.n1, n2:p.n2, radiusUm:p.thicknessUm / 2, lambdaUm:p.lambdaUm});
+  $('st-Vf').textContent = fmt(fib.V, 3);
+  $('st-na').textContent = fmt(fib.NA, 4);
+  $('st-lp01').textContent = fib.modes[0] && fib.modes[0].guided ? fib.modes[0].neff.toFixed(5) : '–';
+  $('st-lp11').textContent = fib.modes[1] && fib.modes[1].guided ? fib.modes[1].neff.toFixed(5) : '未導引';
+  var fv = $('fiberVerdict');
+  if(!(p.n1 > p.n2)){
+    fv.className = 'verdict warn'; fv.textContent = '⚠️ n₁ ≤ n₂：光纖無導引模態。';
+  } else if(fib.singleMode){
+    fv.className = 'verdict';
+    fv.textContent = '✅ 光纖單模：V=' + fib.V.toFixed(3) + ' < 2.405，僅 LP₀₁ 導引（n_eff=' +
+      fib.modes[0].neff.toFixed(5) + '，b=' + fib.modes[0].b.toFixed(3) + '）。';
+  } else {
+    fv.className = 'verdict';
+    fv.textContent = '光纖多模：V=' + fib.V.toFixed(3) + ' ≥ 2.405，LP₁₁ 已導引（n_eff=' +
+      (fib.modes[1].guided ? fib.modes[1].neff.toFixed(5) : '–') +
+      '）；估計導引模態總數約 V²/2 ≈ ' + Math.round(fib.V * fib.V / 2) + '（含偏振的粗估）。';
+  }
+}
+['in-n1','in-n2','in-d','in-lam'].forEach(function(id){
+  $(id).addEventListener('input', function(){
+    document.querySelectorAll('#presets button').forEach(function(b){ b.classList.remove('on'); });
+    render();
+  });
+});
+document.querySelectorAll('#presets button').forEach(function(btn){
+  btn.addEventListener('click', function(){
+    var pr = PRESETS[btn.getAttribute('data-preset')];
+    if(!pr) return;
+    $('in-n1').value = pr.n1; $('in-n2').value = pr.n2;
+    $('in-d').value = pr.d; $('in-lam').value = pr.lam;
+    document.querySelectorAll('#presets button').forEach(function(b){ b.classList.remove('on'); });
+    btn.classList.add('on'); state.selMode = 0; render();
+  });
+});
+document.querySelectorAll('#polTabs button').forEach(function(btn){
+  btn.addEventListener('click', function(){
+    state.pol = btn.getAttribute('data-pol'); state.selMode = 0;
+    document.querySelectorAll('#polTabs button').forEach(function(b){ b.classList.remove('on'); });
+    btn.classList.add('on'); render();
+  });
+});
+render();
+</script>
+</body>
+</html>
